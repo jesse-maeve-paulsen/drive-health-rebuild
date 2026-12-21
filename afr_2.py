@@ -47,3 +47,22 @@ print("fleet AFR%:", round(fleet_afr, 2))
 
 
 
+
+
+#Stage 1.2 (charting)
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+plot = big.sort_values("afr_pct") #ascending
+colors = ["gray" if lc else "steelblue" for lc in plot["low_conf"]]
+
+fig, ax = plt.subplots(figsize=(9,8))
+ax.barh(plot.index, plot["afr_pct"], color=colors)
+ax.axvline(fleet_afr, color="black", linestyle="--", label="fleet average")
+ax.set_xlabel("Annualized failure rate (%)")
+ax.set_title("HDD failure rate by model (gray = under 20 failures)")
+ax.legend()
+fig.tight_layout()
+fig.savefig("afr_by_model.png", dpi=150)
+print("successfully saved chart")
