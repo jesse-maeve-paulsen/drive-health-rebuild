@@ -1,0 +1,6 @@
+data
+*.zip
+history.csv
+smart_sample.json
+state.json
+alerts.log
