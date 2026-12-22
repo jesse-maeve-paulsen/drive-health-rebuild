@@ -1,4 +1,4 @@
-"""Stage 2: wqhich SMART counters warn that a hard drive will fail?
+"""Stage 2: which SMART counters warn that a hard drive will fail?
 
 Are the 5 SMART error counters above 0 much more often in
 drives that failed than in healthy ones, and how early does that show?
