@@ -1,0 +1,4 @@
+{"model_name": "TEST HDD", "serial_number": "X1", "smart_status": {"passed": true},
+ "ata_smart_attributes": {"table": [
+   {"id": 5, "raw": {"value": 12}}, {"id": 9, "raw": {"value": 43824}},
+   {"id": 197, "raw": {"value": 2}}]}}

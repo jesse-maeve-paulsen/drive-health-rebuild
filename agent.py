@@ -1,6 +1,16 @@
+import argparse
 import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATE_FILE = Path("state.json")
+WINDOW_DAYS = 14   # "rising" = higher than ~14 days ago
+KEEP_DAYS = 30     # forget readings older than this
 
 ATA_IDS = [5, 187, 188, 197, 198]  # the 5 HDD error counters
+LOG_FILE = Path("alerts.log")
+LEVELS = {"OK": 0, "WARNING": 1, "CRITICAL": 2}   # level -> exit code
 
 
 def parse_smart(data):
@@ -90,15 +100,83 @@ def evaluate(summary, baseline):
     return "OK", []
 
 
-# --- tests: each line shows what we expect ---
-ssd = parse_smart(data)
-hdd = parse_smart(fake_hdd)
+def load_state():
+    """Read past readings from state.json (empty if it doesn't exist yet)."""
+    if STATE_FILE.exists():
+        return json.loads(STATE_FILE.read_text())
+    return {}
 
-print(evaluate(ssd, None))                             # OK
-print(evaluate(hdd, None))                             # WARNING: errors, no history
-print(evaluate(hdd, {"smart_5": 8, "smart_197": 2}))   # WARNING: steady
-print(evaluate(hdd, {"smart_5": 3, "smart_197": 2}))   # CRITICAL: smart_5 rose 3 -> 8
 
-bad_ssd = dict(ssd)              # a copy of SSD summary
-bad_ssd["critical_warning"] = 4  # pretending it raised its alarm
-print(evaluate(bad_ssd, None))                         # CRITICAL
+def save_state(state):
+    """Write all readings back to state.json."""
+    STATE_FILE.write_text(json.dumps(state, indent=1))
+
+
+def pick_baseline(history, now):
+    """Return the oldest reading from the last 14 days, or None."""
+    for entry in history:  # history is oldest first
+        age_days = (now - datetime.fromisoformat(entry["time"])).days
+        if age_days <= WINDOW_DAYS:
+            return entry["counters"]
+    return None
+
+
+def check_one(summary):
+    """Check one drive: compare with its past, decide, remember today."""
+    now = datetime.now(timezone.utc)
+    state = load_state()
+    history = state.get(summary["serial"], [])  # this drive's past readings
+
+    level, reasons = evaluate(summary, pick_baseline(history, now))
+
+    history.append({"time": now.isoformat(), "counters": summary["counters"]})
+    kept = []
+    for entry in history:  # drop readings older than 30 days
+        if (now - datetime.fromisoformat(entry["time"])).days <= KEEP_DAYS:
+            kept.append(entry)
+    state[summary["serial"]] = kept
+    save_state(state)
+
+    return level, reasons
+
+
+def log_result(summary, level, reasons):
+    """Add one JSON line to alerts.log describing this check."""
+    record = {
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "serial": summary["serial"],
+        "model": summary["model"],
+        "kind": summary["kind"],
+        "level": level,
+        "reasons": reasons,
+        "age_years": round(summary["age_hours"] / 8760, 2),
+    }
+    with LOG_FILE.open("a") as f:
+        f.write(json.dumps(record) + "\n")
+
+
+def main():
+    """Read options, check the drive, log it, exit with the right code."""
+    parser = argparse.ArgumentParser(description="SMART drive health agent")
+    parser.add_argument("--json", required=True,
+                        help="a saved `smartctl -a -j` file")
+    args = parser.parse_args()
+
+    with open(args.json, encoding="utf-8-sig") as f:
+        data = json.load(f)
+
+    summary = parse_smart(data)
+    level, reasons = check_one(summary)
+    log_result(summary, level, reasons)
+
+    age = round(summary["age_hours"] / 8760, 2)
+    message = f"[{level}] {summary['model']} ({summary['kind']}), age {age} y"
+    if reasons:
+        message += " - " + "; ".join(reasons)
+    print(message)
+
+    sys.exit(LEVELS[level])
+
+
+if __name__ == "__main__":
+    main()
